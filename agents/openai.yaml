@@ -1,0 +1,3 @@
+interface:
+  display_name: "声音克隆 Voice Clone"
+  short_description: "克隆音色并注册成 MCP，让 agent 用这个音色念稿子"
