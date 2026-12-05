@@ -15,6 +15,24 @@ D:\venvs\cosyvoice\Scripts\python.exe scripts\voice_clone.py clone `
 
 ---
 
+## 仓库结构
+
+```
+voice-clone/
+├── SKILL.md              给 agent 读的技能说明
+├── scripts/
+│   └── voice_clone.py    主程序：clone / verify / register
+├── runtime/              运行时代码（自包含，clone 下来就能用）
+│   ├── tts.py            音色库实现：建档 / 合成 / 列音色
+│   ├── mcp/
+│   │   ├── server.mjs    语音 MCP server（手写 stdio JSON-RPC，零 npm 依赖）
+│   │   ├── worker.py     常驻 worker，CosyVoice2 只加载一次
+│   │   ├── probe.mjs     自检脚本
+│   │   └── README.md     MCP 侧说明（工具、注册、踩坑）
+│   └── voices/           音色库（**不进仓库**：参考音是真人声音）
+└── references/           安装与排查
+```
+
 ## 它做了什么
 
 | 步骤 | 做什么 | 为什么 |
@@ -89,9 +107,8 @@ prompt 一长，CosyVoice2 会在合成结果**开头把参考音的内容先念
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `VOICE_PYTHON` | `D:\venvs\cosyvoice\Scripts\python.exe` | 跑模型和依赖的解释器 |
-| `VOICE_LIBRARY_DIR` | `D:\codexProjects\digitalPerson\voices` | 音色库存哪 |
-| `VOICE_MCP_DIR` | `D:\codexProjects\voice-mcp` | 语音 MCP server 目录 |
-| `DIGITALPERSON_DIR` | `D:\codexProjects\digitalPerson` | `tts.py` 所在项目 |
+| `VOICE_LIBRARY_DIR` | `<skill>/runtime/voices` | 音色库存哪 |
+| `VOICE_MCP_DIR` | `<skill>/runtime/mcp` | 语音 MCP server 目录 |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `%USERPROFILE%\AppData\Roaming\npm\` | ffmpeg 工具 |
 | `NODE_PATH` | `D:\Program Files\nodejs\node.exe` | 跑 MCP server 的 node |
 | `VOICE_ASR_MODEL` | `small` | faster-whisper 模型名 |
@@ -101,17 +118,32 @@ prompt 一长，CosyVoice2 会在合成结果**开头把参考音的内容先念
 
 ## 依赖
 
-本 skill 复用三样现成资产，**不自带**：
+代码全部在本仓库里（`runtime/`），**clone 下来装好依赖就能用**。仓库外只有两样：
 
-| 东西 | 默认位置 | 作用 |
+| 东西 | 怎么装 | 大小 |
 |---|---|---|
-| 音色库 | `D:\codexProjects\digitalPerson\voices\` | 每个音色一个目录 |
-| 音色库实现 | `D:\codexProjects\digitalPerson\tts.py` | 建档 / 合成 / 列音色 |
-| 语音 MCP server | `D:\codexProjects\voice-mcp\` | `server.mjs` + `worker.py`，动态扫音色库 |
+| CosyVoice2-0.5B 模型 | `modelscope` 或 HuggingFace（见 `references/setup.md`） | ~3 GB |
+| Python 依赖 | `pip install`，**版本必须钉死**（见下） | ~2 GB |
 
-MCP server 是手写 stdio JSON-RPC（零 npm 依赖），Python 侧是常驻 worker，模型只加载一次。
+必需的第三方包：`demucs`、`faster-whisper`、`opencc-python-reimplemented`。
 
-需要的第三方包：`demucs`、`faster-whisper`、`opencc-python-reimplemented`（装进 CosyVoice 的 venv）。
+> ⚠️ `transformers` 必须 **4.51.3**。装成 5.x 不会报错，只会静默产出乱码。详见下面「硬约束」。
+
+## 安装
+
+```bash
+git clone https://github.com/virei-claw/voice-clone.git
+```
+
+然后照着 [`references/setup.md`](references/setup.md) 走一遍（约 20 分钟，主要耗在下载模型和依赖）。
+装完把 skill 目录放进你的 skills 根目录（Codex 是 `~/.codex/skills/`，Claude 是 `~/.claude/skills/`），
+再跑一次注册：
+
+```powershell
+python scripts\voice_clone.py register
+```
+
+它会把语音 MCP 注册到 Codex / Claude Code / Claude Desktop，**路径不对会自动更新**。
 
 ---
 

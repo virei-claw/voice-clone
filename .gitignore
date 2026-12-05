@@ -4,3 +4,7 @@ __pycache__/
 out/
 *.wav
 *.mp3
+
+# 音色库：参考音是真人声音，不进仓库。
+# 本机这里是 junction，指向真正的音色目录。
+runtime/voices/

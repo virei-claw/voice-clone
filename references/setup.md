@@ -1,17 +1,31 @@
 # 首次安装
 
-## 1. 模型与代码
+克隆之后按顺序走一遍，约 20 分钟（主要耗在下载模型和 pip 依赖）。
+
+## 1. 拿到代码，放进 skills 目录
+
+```bash
+git clone https://github.com/virei-claw/voice-clone.git
+```
+
+放到你的 skills 根目录（Codex 是 `~/.codex/skills/`，Claude 是 `~/.claude/skills/`）。
+下文用 `<skill>` 指这个目录。
+
+## 2. 模型与 CosyVoice 代码
 
 ```powershell
-# 模型（约 3 GB，国内直连可用）
-python tools\fetch_cosyvoice.py            # -> D:\models\CosyVoice2-0.5B
+# 模型（约 3 GB）
+pip install modelscope
+python -c "from modelscope.hub.snapshot_download import snapshot_download; snapshot_download('iic/CosyVoice2-0.5B', local_dir=r'D:\models\CosyVoice2-0.5B')"
+
 # 代码
 git clone https://github.com/FunAudioLLM/CosyVoice.git D:\models\cosyvoice-code
 ```
 
-模型也可以从 ModelScope 拉（`iic/CosyVoice2-0.5B`），国内更稳。
+模型也可以从 HuggingFace 下。**路径不用非得是这两个**——找不到时会自动探测
+`%USERPROFILE%\models\` 等常见位置，也可以用 `COSYVOICE_MODEL_DIR` / `COSYVOICE_CODE_DIR` 指定。
 
-## 2. 解释器
+## 3. 解释器
 
 用一个**独立 venv** 装 CosyVoice2，别污染系统 Python：
 
@@ -27,7 +41,7 @@ requirements 里的 `torch==2.3.1` 只适合老显卡。**Blackwell（如 RTX 50
 D:\venvs\cosyvoice\Scripts\python.exe -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128
 ```
 
-## 3. 版本钉死（重要）
+## 4. 版本钉死（重要）
 
 CosyVoice2 要求 `transformers==4.51.3`。装新了不会报错，只会**静默产出乱码**：
 
@@ -43,7 +57,7 @@ D:\venvs\cosyvoice\Scripts\python.exe -m pip install `
     "transformers==4.51.3" "tokenizers==0.21.4" "huggingface_hub==0.35.3" "diffusers==0.29.0"
 ```
 
-## 4. 本 skill 需要的额外依赖
+## 5. 本 skill 需要的额外依赖
 
 ```powershell
 D:\venvs\cosyvoice\Scripts\python.exe -m pip install demucs faster-whisper opencc-python-reimplemented
@@ -61,19 +75,6 @@ D:\venvs\cosyvoice\Scripts\python.exe -c "import transformers,huggingface_hub,di
 # 期望：4.51.3 0.35.3 0.29.0 0.21.4
 ```
 
-## 5. 音色库与 MCP server
-
-本 skill **不自带**这两个，它们是复用现成资产：
-
-| 东西 | 默认位置 | 作用 |
-|---|---|---|
-| 音色库 | `D:\codexProjects\digitalPerson\voices\` | 每个音色一个目录：`ref.wav` + `prompt.txt` + `meta.json` |
-| 音色库实现 | `D:\codexProjects\digitalPerson\tts.py` | 建档 / 合成 / 列音色 |
-| 语音 MCP server | `D:\codexProjects\voice-mcp\` | `server.mjs` + `worker.py`，动态扫音色库 |
-
-`voice-mcp` 的 `server.mjs` 用手写 stdio JSON-RPC（零 npm 依赖），`worker.py` 是常驻进程，
-CosyVoice2 只加载一次。新音色建完**不用重启 MCP**——`list_voices` 是运行时扫目录的。
-
 ## 6. ffmpeg
 
 要能抽音轨和转格式。Windows 上 npm 装最省事：
@@ -84,10 +85,47 @@ npm install -g ffmpeg-static
 
 或在 PATH 里放 ffmpeg / ffprobe，并用 `FFMPEG_PATH` / `FFPROBE_PATH` 指过去。
 
-## 7. 冒烟测试
+## 7. 音色库
+
+音色库在 `<skill>/runtime/voices/`，**仓库里是空的**（参考音是真人声音，不进仓库）。
+第一次 clone 时会自动创建。
+
+想放到别处（比如多个项目共用一个音色库）：
 
 ```powershell
-D:\venvs\cosyvoice\Scripts\python.exe <skill>\scripts\voice_clone.py verify <已有音色id>
+$env:VOICE_LIBRARY_DIR = "D:\my-voices"
 ```
 
-能合成并回读正确就说明整条链是通的。
+每个音色一个目录：
+
+```
+<voices>/<id>/
+├── ref.wav            参考音（16 kHz 单声道，已去背景音乐）
+├── prompt.txt         参考音里说的话，零样本克隆靠它对齐
+├── meta.json          中文名 / 来源
+├── source_vocals.wav  更长的干净人声，想换参考音切片时用
+└── preview.wav        试听
+```
+
+## 8. 注册 MCP
+
+```powershell
+D:\venvs\cosyvoice\Scripts\python.exe <skill>\scripts\voice_clone.py register
+```
+
+会把语音 MCP 注册到 Codex / Claude Code / Claude Desktop。
+**路径不对会自动更新**（老版本指向别处时会先删后加）。
+
+Codex 桌面端和 Claude Desktop 改完**要重启**才生效。
+
+## 9. 冒烟测试
+
+```powershell
+D:\venvs\cosyvoice\Scripts\python.exe <skill>\scripts\voice_clone.py clone `
+    --audio 你的录音.wav --id test --name "测试音色"
+```
+
+脚本会自己完成：抽音轨 → 剥背景音乐 → 转写原文 → 选片段 → 建档 → 合成 + ASR 回读自检。
+最后打印「判定：通过」就是整条链通了。
+
+> 注意 `clone` 默认最后会调 `register` 注册 MCP。只想建音色不注册就加 `--no-register`。

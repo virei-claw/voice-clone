@@ -14,9 +14,9 @@
 
 环境变量（都有本机默认值）：
   VOICE_PYTHON      CosyVoice 解释器路径
-  VOICE_LIBRARY_DIR 音色库存放哪（默认 D:\\codexProjects\\digitalPerson\\voices）
-  VOICE_MCP_DIR     语音 MCP server 目录（默认 D:\\codexProjects\\voice-mcp）
-  COSYVOICE_MODEL_DIR / COSYVOICE_CODE_DIR  由 digitalPerson\\tts.py 认
+  VOICE_LIBRARY_DIR 音色库存放哪（默认 <skill>\\runtime\\voices）
+  VOICE_MCP_DIR     语音 MCP server 目录（默认 <skill>\\runtime\\mcp）
+  COSYVOICE_MODEL_DIR / COSYVOICE_CODE_DIR  由 runtime\\tts.py 认（能自动探测）
 """
 import argparse
 import io
@@ -35,19 +35,24 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="repla
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_ROOT = os.path.dirname(HERE)
 
+RUNTIME_DIR = os.path.join(SKILL_ROOT, "runtime")
+
+
 def _default_paths():
-    """默认值按"常见安装位置"猜，全部可用环境变量覆盖。"""
+    """默认值全部落在 skill 自带的 runtime/ 里，可用环境变量覆盖。
+
+    runtime/ 里是本仓库的运行时代码：tts.py（音色库实现）+ mcp/（语音 MCP server）。
+    音色库目录 runtime/voices/ 保持为空（不提交参考音），第一次 clone 时自动创建。
+    """
     home = os.path.expandvars(r"%USERPROFILE%")
     npm_bin = os.path.join(home, "AppData", "Roaming", "npm")
     return {
         "VOICE_PYTHON": os.environ.get("VOICE_PYTHON",
             r"D:\venvs\cosyvoice\Scripts\python.exe"),
         "VOICE_LIBRARY_DIR": os.environ.get("VOICE_LIBRARY_DIR",
-            r"D:\codexProjects\digitalPerson\voices"),
+            os.path.join(RUNTIME_DIR, "voices")),
         "VOICE_MCP_DIR": os.environ.get("VOICE_MCP_DIR",
-            r"D:\codexProjects\voice-mcp"),
-        "DIGITALPERSON_DIR": os.environ.get("DIGITALPERSON_DIR",
-            r"D:\codexProjects\digitalPerson"),
+            os.path.join(RUNTIME_DIR, "mcp")),
         "FFMPEG_PATH": os.environ.get("FFMPEG_PATH",
             os.path.join(npm_bin, "ffmpeg.exe")),
         "FFPROBE_PATH": os.environ.get("FFPROBE_PATH",
@@ -60,7 +65,7 @@ _CFG = _default_paths()
 PYTHON = _CFG["VOICE_PYTHON"]
 LIBRARY_DIR = _CFG["VOICE_LIBRARY_DIR"]
 MCP_DIR = _CFG["VOICE_MCP_DIR"]
-DIGITALPERSON_DIR = _CFG["DIGITALPERSON_DIR"]
+RUNTIME = RUNTIME_DIR
 FFMPEG = _CFG["FFMPEG_PATH"]
 FFPROBE = _CFG["FFPROBE_PATH"]
 NODE = _CFG["NODE_PATH"]
@@ -254,7 +259,7 @@ def cmd_clone(args):
 
     need(PYTHON, "CosyVoice 解释器")
     need(args.audio, "输入音频")
-    need(os.path.join(DIGITALPERSON_DIR, "tts.py"), "digitalPerson/tts.py（音色库实现）")
+    need(os.path.join(RUNTIME, "tts.py"), "runtime/tts.py（音色库实现）")
 
     voice_id = args.id
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", voice_id):
@@ -391,7 +396,7 @@ def detect_leak(heard, prompt, target):
 
 def verify_voice(voice_id, say=None, quiet=False):
     """合成一句并用 ASR 回读，确认音色真的能用。"""
-    sys.path.insert(0, DIGITALPERSON_DIR)
+    sys.path.insert(0, RUNTIME)
     import tts
     if not tts.available():
         if not quiet:
@@ -472,23 +477,34 @@ def cmd_register(args):
     print("MCP server：%s" % " ".join(cmd))
     print("")
 
+    target = cmd[1]
+
+    def ensure(label, get_cmd, remove_cmd, add_cmd):
+        """已注册且路径一致 -> 跳过；路径变了 -> 删了重加。"""
+        r = run(get_cmd)
+        if r.returncode == 0:
+            if target.lower() in (r.stdout + r.stderr).lower():
+                print("      已注册（路径一致）")
+                return
+            print("      已注册但路径变了，更新中…")
+            run(remove_cmd)
+        r = run(add_cmd)
+        out = (r.stdout.strip() or r.stderr.strip())[:200]
+        print("      " + (out if out else "已注册"))
+
     # Codex（官方 CLI 写 config.toml，别手改）
     print("[Codex]")
-    r = run(["codex", "mcp", "get", "voice-mcp"])
-    if r.returncode == 0:
-        print("      已注册")
-    else:
-        r = run(["codex", "mcp", "add", "voice-mcp", "--"] + cmd)
-        print("      " + (r.stdout.strip() or r.stderr.strip())[:200])
+    ensure("codex",
+           ["codex", "mcp", "get", "voice-mcp"],
+           ["codex", "mcp", "remove", "voice-mcp"],
+           ["codex", "mcp", "add", "voice-mcp", "--"] + cmd)
 
     # Claude Code
     print("[Claude Code]")
-    r = run(["claude", "mcp", "get", "voice-mcp"])
-    if r.returncode == 0:
-        print("      已注册")
-    else:
-        r = run(["claude", "mcp", "add", "--scope", "user", "voice-mcp", "--"] + cmd)
-        print("      " + (r.stdout.strip() or r.stderr.strip())[:200])
+    ensure("claude",
+           ["claude", "mcp", "get", "voice-mcp"],
+           ["claude", "mcp", "remove", "--scope", "user", "voice-mcp"],
+           ["claude", "mcp", "add", "--scope", "user", "voice-mcp", "--"] + cmd)
 
     # Claude Desktop（Store 版 3p 模式）
     print("[Claude Desktop]")
@@ -501,8 +517,17 @@ def cmd_register(args):
         except Exception as e:
             j = {}
             print("      配置读不出来（%s），跳过" % e)
-        if "voice-mcp" in (j.get("mcpServers") or {}):
-            print("      已注册")
+        cur = (j.get("mcpServers") or {}).get("voice-mcp")
+        if cur and target.lower() in json.dumps(cur).lower():
+            print("      已注册（路径一致）")
+        elif cur:
+            j["mcpServers"]["voice-mcp"] = {
+                "command": cmd[0], "args": cmd[1:], "env": {}
+            }
+            with open(cfg, "w", encoding="utf-8") as f:
+                json.dump(j, f, ensure_ascii=False, indent=2)
+            print("      已注册但路径变了，已更新 %s" % cfg)
+            print("      注意：需要重启 Claude Desktop 才生效")
         else:
             bak = cfg + ".bak"
             shutil.copyfile(cfg, bak)

@@ -24,13 +24,14 @@ D:\venvs\cosyvoice\Scripts\python.exe <skill>\scripts\voice_clone.py clone `
 
 ## 前置条件
 
+代码本仓库自带（`runtime/`），仓库外只需要：
+
 | 需要 | 说明 |
 |---|---|
-| CosyVoice2-0.5B 模型 | 默认 `D:\models\CosyVoice2-0.5B`，代码 `D:\models\cosyvoice-code` |
-| 音色库实现 | 默认 `D:\codexProjects\digitalPerson\tts.py`（存音色档案 + 合成） |
-| 语音 MCP server | 默认 `D:\codexProjects\voice-mcp\` |
-| demucs + faster-whisper | 装在 CosyVoice 那个 venv 里，见 `references/setup.md` |
+| CosyVoice2-0.5B 模型 | 默认 `D:\models\CosyVoice2-0.5B`，代码 `D:\models\cosyvoice-code`；找不到就探测其他常见位置，或用 `COSYVOICE_MODEL_DIR` / `COSYVOICE_CODE_DIR` 指定 |
+| demucs + faster-whisper + opencc | 装在 CosyVoice 那个 venv 里，见 `references/setup.md` |
 | ffmpeg / ffprobe | 抽音轨、转格式 |
+| Node.js | 跑 MCP server |
 
 全部路径都能用环境变量覆盖（见下）。
 
@@ -97,9 +98,10 @@ voice_clone.py register
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `VOICE_PYTHON` | `D:\venvs\cosyvoice\Scripts\python.exe` | 跑模型和依赖的解释器 |
-| `VOICE_LIBRARY_DIR` | `D:\codexProjects\digitalPerson\voices` | 音色库存哪 |
-| `VOICE_MCP_DIR` | `D:\codexProjects\voice-mcp` | 语音 MCP server 目录 |
-| `DIGITALPERSON_DIR` | `D:\codexProjects\digitalPerson` | `tts.py` 所在项目 |
+| `VOICE_LIBRARY_DIR` | `<skill>/runtime/voices` | 音色库存哪 |
+| `VOICE_MCP_DIR` | `<skill>/runtime/mcp` | 语音 MCP server 目录 |
+| `COSYVOICE_MODEL_DIR` | 自动探测 | CosyVoice2-0.5B 模型目录 |
+| `COSYVOICE_CODE_DIR` | 自动探测 | CosyVoice 代码目录 |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `%USERPROFILE%\AppData\Roaming\npm\` | ffmpeg 工具 |
 | `NODE_PATH` | `D:\Program Files\nodejs\node.exe` | 跑 MCP server 的 node |
 | `VOICE_ASR_MODEL` | `small` | faster-whisper 模型名 |
